@@ -538,6 +538,11 @@ async function boot() {
     if (document.hidden) sound.suspend();
     else sound.resume();
   });
+  // iOS may refuse to resume without a user gesture (and after a call the page
+  // can stay visible), so any tap or key while visible retries a stopped context.
+  const resumeOnGesture = () => { if (!document.hidden) sound.resume(); };
+  addEventListener('pointerdown', resumeOnGesture, { capture: true, passive: true });
+  addEventListener('keydown', resumeOnGesture, { capture: true });
 
   // --- per-frame helpers ---------------------------------------------------------------
   const light = new THREE.Color();

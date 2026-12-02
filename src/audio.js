@@ -94,7 +94,7 @@ export class Sound {
   /** Creates the audio graph; pass an OfflineAudioContext to render offline. */
   async start(context) {
     if (this.ctx) {
-      if (this.ctx.state === 'suspended' && this.ctx.resume) await this.ctx.resume();
+      if (this.stopped() && this.ctx.resume) await this.ctx.resume();
       return;
     }
     const AC = window.AudioContext || window.webkitAudioContext;
@@ -252,8 +252,22 @@ export class Sound {
     if (this.ctx && this.ctx.state === 'running' && this.ctx.suspend) this.ctx.suspend();
   }
 
+  // Safari leaves the context 'interrupted' after a phone call, Siri or another
+  // app took the audio session; like 'suspended' it only plays again after resume().
+  stopped() {
+    return !!this.ctx && (this.ctx.state === 'suspended' || this.ctx.state === 'interrupted');
+  }
+
   resume() {
-    if (this.ctx && this.ctx.state === 'suspended' && this.ctx.resume) this.ctx.resume();
+    if (!this.stopped() || !this.ctx.resume) return;
+    // resume() can fail while the interruption lasts; that is expected, and the
+    // next visibility change, tap or key tries again
+    try {
+      const p = this.ctx.resume();
+      if (p && p.catch) p.catch(() => {});
+    } catch {
+      /* retried on the next gesture */
+    }
   }
 
   /** Crank the starter and let the engine catch. */
