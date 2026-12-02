@@ -1,10 +1,12 @@
 // Service worker: makes the game installable and playable offline after the
 // first visit. Game files are fetched network-first, so an update arrives as
-// soon as you are online and the cache only answers when the network cannot;
-// the version-pinned CDN modules never change and are served cache-first.
+// soon as you are online and the cache only answers when the network cannot —
+// or is too slow: after NETWORK_TIMEOUT_MS a cached copy is served and the
+// network answer still refreshes the cache for the next visit. The
+// version-pinned CDN modules never change and are served cache-first.
 
 const VERSION = 'v0.2.0';
-const SHELL = `timberline-shell-${VERSION}`;
+const NETWORK_TIMEOUT_MS = 4000;
 const FONTS = 'timberline-fonts';
 
 // Everything the game needs to boot. tests/pwa.test.mjs keeps this list in
@@ -44,6 +46,16 @@ const PRECACHE = [
   "https://cdn.jsdelivr.net/npm/@dimforge/rapier3d-compat@0.21.0/dist/rapier.mjs"
 ];
 
+// The cache name also carries a fingerprint of PRECACHE, so changing the list
+// (a new CDN version, a new module) starts a fresh cache and drops the old one
+// even if VERSION was not bumped.
+function fingerprint(text) {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 0x01000193);
+  return (h >>> 0).toString(36);
+}
+const SHELL = `timberline-shell-${VERSION}-${fingerprint(PRECACHE.join('\n'))}`;
+
 const PINNED = /^https:\/\/cdn\.jsdelivr\.net\/npm\/(@[^/]+\/)?[^/@]+@\d[^/]*\//;
 const FONT_HOSTS = /^https:\/\/fonts\.(googleapis|gstatic)\.com\//;
 
@@ -64,7 +76,7 @@ self.addEventListener('fetch', (event) => {
   if (req.method !== 'GET') return;
   if (PINNED.test(req.url)) event.respondWith(cacheFirst(req));
   else if (FONT_HOSTS.test(req.url)) event.respondWith(staleWhileRevalidate(req));
-  else if (new URL(req.url).origin === self.location.origin) event.respondWith(networkFirst(req));
+  else if (new URL(req.url).origin === self.location.origin) event.respondWith(networkFirst(req, event));
 });
 
 async function cacheFirst(req) {
@@ -75,17 +87,30 @@ async function cacheFirst(req) {
   return res;
 }
 
-async function networkFirst(req) {
+async function networkFirst(req, event) {
   const navigate = req.mode === 'navigate';
+  // Offline or slow: the cached copy, and for a page load (any query string) the game itself.
+  const cached = async () => (await caches.match(req, { ignoreSearch: navigate })) || (navigate && (await caches.match('./index.html'))) || null;
+  const network = fetch(req);
+  const stored = network.then(async (res) => {
+    if (!res.ok) return;
+    const copy = res.clone(); // before the page starts reading the body
+    await (await caches.open(SHELL)).put(req, copy);
+  });
+  // also when the cache answers first: keep the worker alive until the fresh copy is stored
+  const done = stored.catch(() => {});
+  if (event) event.waitUntil(done);
+  let timer;
+  const slow = new Promise((resolve) => { timer = setTimeout(resolve, NETWORK_TIMEOUT_MS); }).then(cached);
   try {
-    const res = await fetch(req);
-    if (res.ok) (await caches.open(SHELL)).put(req, res.clone());
-    return res;
+    // A slow network only loses to the timer when there is a cached copy to show.
+    return await Promise.race([network, slow.then((hit) => hit || network)]);
   } catch (err) {
-    // Offline: the cached copy, and for a page load (any query string) the game itself.
-    const hit = (await caches.match(req, { ignoreSearch: navigate })) || (navigate && (await caches.match('./index.html')));
+    const hit = await cached();
     if (hit) return hit;
     throw err;
+  } finally {
+    clearTimeout(timer);
   }
 }
 
