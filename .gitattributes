@@ -3,3 +3,5 @@
 *.png binary
 *.gif binary
 *.mp4 binary
+# Third-party files are kept byte-for-byte as published on npm.
+vendor/** -text -eol -diff linguist-vendored

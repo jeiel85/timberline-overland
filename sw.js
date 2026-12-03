@@ -3,7 +3,7 @@
 // soon as you are online and the cache only answers when the network cannot —
 // or is too slow: after NETWORK_TIMEOUT_MS a cached copy is served and the
 // network answer still refreshes the cache for the next visit. The
-// version-pinned CDN modules never change and are served cache-first.
+// version-pinned libraries in vendor/ never change and are served cache-first.
 
 const VERSION = 'v0.2.0';
 const NETWORK_TIMEOUT_MS = 4000;
@@ -40,14 +40,14 @@ const PRECACHE = [
   "./src/terrain.js",
   "./src/vehicle.js",
   "./src/world.js",
-  "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
-  "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/geometries/RoundedBoxGeometry.js",
-  "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/utils/BufferGeometryUtils.js",
-  "https://cdn.jsdelivr.net/npm/@dimforge/rapier3d-compat@0.21.0/dist/rapier.mjs"
+  "./vendor/three@0.170.0/build/three.module.js",
+  "./vendor/three@0.170.0/examples/jsm/geometries/RoundedBoxGeometry.js",
+  "./vendor/three@0.170.0/examples/jsm/utils/BufferGeometryUtils.js",
+  "./vendor/@dimforge/rapier3d-compat@0.21.0/dist/rapier.mjs"
 ];
 
 // The cache name also carries a fingerprint of PRECACHE, so changing the list
-// (a new CDN version, a new module) starts a fresh cache and drops the old one
+// (a new library version, a new module) starts a fresh cache and drops the old one
 // even if VERSION was not bumped.
 function fingerprint(text) {
   let h = 0x811c9dc5;
@@ -56,7 +56,8 @@ function fingerprint(text) {
 }
 const SHELL = `timberline-shell-${VERSION}-${fingerprint(PRECACHE.join('\n'))}`;
 
-const PINNED = /^https:\/\/cdn\.jsdelivr\.net\/npm\/(@[^/]+\/)?[^/@]+@\d[^/]*\//;
+// vendor/<package>@<version>/ on this origin: the path changes with the version.
+const PINNED = /\/vendor\/(@[^/]+\/)?[^/@]+@\d[^/]*\//;
 const FONT_HOSTS = /^https:\/\/fonts\.(googleapis|gstatic)\.com\//;
 
 self.addEventListener('install', (event) => {
@@ -74,9 +75,10 @@ self.addEventListener('activate', (event) => {
 self.addEventListener('fetch', (event) => {
   const req = event.request;
   if (req.method !== 'GET') return;
-  if (PINNED.test(req.url)) event.respondWith(cacheFirst(req));
+  const url = new URL(req.url);
+  if (url.origin === self.location.origin && PINNED.test(url.pathname)) event.respondWith(cacheFirst(req));
   else if (FONT_HOSTS.test(req.url)) event.respondWith(staleWhileRevalidate(req));
-  else if (new URL(req.url).origin === self.location.origin) event.respondWith(networkFirst(req, event));
+  else if (url.origin === self.location.origin) event.respondWith(networkFirst(req, event));
 });
 
 async function cacheFirst(req) {
