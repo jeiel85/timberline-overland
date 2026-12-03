@@ -2,6 +2,20 @@
 
 되돌리기 어려운 결정(데이터 형식·주요 의존성·공개 약속)만 적습니다.
 
+## 2026-12-03 · three.js·Rapier를 외부 CDN 대신 저장소(`vendor/`)에서 제공
+
+**배경** — import map이 three.js r170·Rapier 0.21을 jsDelivr에서만 불러와, CDN 장애나 jsDelivr가 막힌 네트워크에서는 첫 방문 부팅이 실패했다(오류 문구만 표시). 서비스 워커가 있어 재방문은 버텼지만 첫 방문은 막을 수 없었다(#1 하드닝 후보).
+
+**고른 것** — 게임이 쓰는 파일 네 개(`three.module.js`, 애드온 `RoundedBoxGeometry.js`·`BufferGeometryUtils.js`, `rapier.mjs`)를 npm에 배포된 그대로 `vendor/<패키지>@<버전>/`에 두고 import map이 같은 사이트 경로를 가리킨다. 파일은 jsDelivr가 주던 것과 바이트 단위로 같다(SHA-256 비교). 각 패키지의 LICENSE(three.js MIT, Rapier Apache-2.0)를 함께 둔다. `.gitattributes`가 줄 끝 변환을 막아 바이트를 지킨다. 서비스 워커는 버전이 경로에 들어간 `vendor/` 파일을 예전 CDN 모듈처럼 캐시 우선으로 준다.
+
+**고르지 않은 것**
+- 두 번째 CDN(unpkg)으로 대체 — import map은 대체 주소를 가질 수 없어, 부팅 전에 CDN을 시험하고 import map을 동적으로 써야 한다. 부팅이 한 번 더 왕복을 기다리고 외부 의존도 그대로 남는다.
+- 빌드 도구로 번들 — 이 게임은 빌드 없이 정적 파일로 배포한다. 네 파일을 위해 빌드 단계를 들이는 것은 과하다.
+
+**결과**
+- 게임이 GitHub Pages 한 곳에서만 받는다. 저장소가 약 5.5MB(대부분 WASM이 들어 있는 `rapier.mjs` 4.2MB) 커진다. 전송은 Pages의 gzip을 거친다.
+- 라이브러리를 올릴 때는 새 버전 폴더를 만들어 파일을 npm 패키지에서 복사하고 import map·`sw.js` PRECACHE를 함께 바꾼다(`tests/pwa.test.mjs`가 어긋나면 실패). 경로가 바뀌므로 캐시 우선이어도 옛 파일이 남지 않는다.
+
 ## 2026-11-06 · 앱 식별자(manifest `id`)는 `/timberline-overland/`
 
 **배경** — `manifest.webmanifest`의 `"id": "./"`는 manifest 위치가 아니라 **start_url의 출처**(`https://jeiel85.github.io`) 기준으로 풀려 `https://jeiel85.github.io/`가 된다. 같은 출처의 다른 Pages 게임 8개도 `"./"`라 Chrome은 이들을 모두 같은 앱으로 봤다. 한 게임이 설치돼 있으면 다른 게임에서 설치 제안이 나오지 않고, 설치된 앱의 시작 주소가 다른 게임으로 덮어써지기도 했다. Chrome DevTools `Page.getAppId`도 `/timberline-overland/`를 권한다.

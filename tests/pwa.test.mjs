@@ -23,7 +23,9 @@ test('every precached local file exists', () => {
   for (const p of precache.filter((u) => u.startsWith('./') && u !== './')) assert.ok(exists(p.slice(2)), p);
 });
 
-test('the CDN modules match the import map and the addons in use', () => {
+// The libraries ship from this origin (vendor/), so a blocked or failing CDN cannot stop the first boot.
+test('the vendored libraries match the import map and the addons in use', () => {
+  for (const url of Object.values(importMap)) assert.match(url, /^\.\/vendor\//, `${url} is not served from vendor/`);
   assert.ok(precache.includes(importMap.three));
   assert.ok(precache.includes(importMap['@dimforge/rapier3d-compat']));
   const addons = new Set();

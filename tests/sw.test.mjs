@@ -120,3 +120,17 @@ test('changing the precache list changes the cache name even without a VERSION b
   assert.notEqual(a, b);
   assert.equal(loadWorker({ fetch: async () => response('') }).shell, a, 'stable for the same list');
 });
+
+test('vendored libraries are answered from the cache without touching the network', async () => {
+  const lib = '/timberline-overland/vendor/three@0.170.0/build/three.module.js';
+  let calls = 0;
+  const w = loadWorker({ fetch: async () => { calls++; return response('fresh'); }, cached: { [ORIGIN + lib]: response('pinned') } });
+  assert.equal((await w.request(lib).answer).body, 'pinned');
+  assert.equal(calls, 0);
+  // not cached yet: fetched once and kept
+  const addon = '/timberline-overland/vendor/three@0.170.0/examples/jsm/utils/BufferGeometryUtils.js';
+  assert.equal((await w.request(addon).answer).body, 'fresh');
+  assert.equal(w.store.get(ORIGIN + addon).body, 'fresh');
+  assert.equal((await w.request(addon).answer).body, 'fresh');
+  assert.equal(calls, 1);
+});
